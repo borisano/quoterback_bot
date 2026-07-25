@@ -6,7 +6,7 @@ VCR.configure do |config|
   config.configure_rspec_metadata!
   config.default_cassette_options = {
     record: :none,
-    match_requests_on: [:method, :host, :path]
+    match_requests_on: [ :method, :host, :path ]
   }
 
   config.filter_sensitive_data("<TELEGRAM_BOT_TOKEN>") { ENV["TELEGRAM_BOT_TOKEN"] }

@@ -61,7 +61,7 @@ namespace :bot do
   end
 
   desc "Manually send a ping to a user (usage: rails 'bot:ping_now[chat_id]')"
-  task :ping_now, [:chat_id] => :environment do |_, args|
+  task :ping_now, [ :chat_id ] => :environment do |_, args|
     chat_id = args[:chat_id]&.to_i
     abort "Usage: rails 'bot:ping_now[TELEGRAM_CHAT_ID]'" unless chat_id
 
