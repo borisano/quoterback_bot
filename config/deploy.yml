@@ -30,9 +30,15 @@ env:
     - ROLLBAR_ACCESS_TOKEN
     - ADMIN_USERNAME
     - ADMIN_PASSWORD
+    # Active Storage (S3) — quote image attachments (production.rb uses :amazon).
+    - AWS_ACCESS_KEY_ID
+    - AWS_SECRET_ACCESS_KEY
   clear:
     # Run the Solid Queue Supervisor inside the web server's Puma process.
     SOLID_QUEUE_IN_PUMA: true
+    # S3 bucket/region for Active Storage (non-secret; keys come from secrets above).
+    AWS_REGION: eu-west-1
+    AWS_BUCKET: quoterback-bot-production
 
 # Aliases are triggered with "bin/kamal <alias>".
 aliases:
