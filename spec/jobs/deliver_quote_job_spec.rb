@@ -221,6 +221,36 @@ RSpec.describe DeliverQuoteJob, type: :job do
           described_class.perform_now(schedule.id, date_str)
         }.not_to change { QuoteDelivery.count }
       end
+
+      it "keeps rescheduling even when every weekday is silenced (no dead schedule)" do
+        user.update!(dnd_weekdays: "0,1,2,3,4,5,6")
+        described_class.perform_now(schedule.id, date_str)
+        expect(client).not_to have_received(:send_message)
+        expect(QuoteScheduler).to have_received(:schedule_for).with(schedule)
+      end
+
+      it "does not consume a future snooze when the skip is due to a DND weekday" do
+        today = Time.current.in_time_zone(user.timezone).to_date
+        user.update!(dnd_weekdays: today.wday.to_s)
+        schedule.update!(snooze_until: today + 3)
+        described_class.perform_now(schedule.id, date_str)
+        expect(schedule.reload.snooze_until).to eq(today + 3) # untouched
+      end
+    end
+
+    context "delivery card action row (UX15)" do
+      before do
+        schedule.update!(pending_job_id: "test-job-id")
+        allow_any_instance_of(described_class).to receive(:job_id).and_return("test-job-id")
+      end
+
+      it "carries Fav / Another / Snooze with the correct schedule id" do
+        described_class.perform_now(schedule.id, date_str)
+        expect(client).to have_received(:send_message) do |args|
+          cbs = args[:reply_markup][:inline_keyboard].flatten.map { |b| b[:callback_data] }
+          expect(cbs).to include("fav:toggle:#{quote.id}", "q:rand:#{schedule.id}", "dnd:today:#{schedule.id}")
+        end
+      end
     end
 
     context "streak tracking" do
