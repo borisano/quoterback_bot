@@ -40,7 +40,7 @@ Full research and competitor analysis: [`docs/product_research.md`](docs/product
 - Favourite quotes + weighted delivery — ✅ shipped
 - Multiple daily schedules (incl. per-tag schedules) — ✅ shipped (`/schedules`)
 - Quote streaks 🔥 — ✅ shipped (surfaced in `/stats`)
-- Do Not Disturb days
+- Do Not Disturb days — ✅ shipped (`/dnd` weekday toggler + `😴 Snooze` on delivery cards)
 
 ## Planned V3 / AI Features
 

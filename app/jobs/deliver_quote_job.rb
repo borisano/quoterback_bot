@@ -22,6 +22,14 @@ class DeliverQuoteJob < ApplicationJob
     # Stale-job guard: bail if this is a duplicate or stale job
     return if job_id != schedule.pending_job_id
 
+    # Do Not Disturb: skip the send on a silenced weekday or a one-day snooze, but
+    # still reschedule so the schedule ticks to the next eligible day (plan §9.5).
+    local_date = Time.current.in_time_zone(user.timezone).to_date
+    if dnd_skip?(user, schedule, local_date)
+      reschedule(schedule)
+      return
+    end
+
     quote = Quote.random_for(user, tag: schedule.tag)
 
     # The Telegram send is intentionally OUTSIDE any rescue so TelegramClient::Error
@@ -33,8 +41,9 @@ class DeliverQuoteJob < ApplicationJob
         quote: quote,
         reply_markup: {
           inline_keyboard: [ [
-            { text: "🗑 Delete", callback_data: "q:del:#{quote.id}" },
-            { text: "🎲 Another", callback_data: "q:rand:#{schedule.id}" }
+            { text: "❤️ Fav", callback_data: "fav:toggle:#{quote.id}" },
+            { text: "🎲 Another", callback_data: "q:rand:#{schedule.id}" },
+            { text: "😴 Snooze", callback_data: "dnd:today:#{schedule.id}" }
           ] ]
         }
       )
@@ -52,6 +61,17 @@ class DeliverQuoteJob < ApplicationJob
   end
 
   private
+
+  # True if delivery should be silenced today: either the local weekday is in the
+  # user's DND set, or a one-day snooze targets today. A consumed snooze is cleared.
+  def dnd_skip?(user, schedule, local_date)
+    if schedule.snooze_until == local_date
+      schedule.update!(snooze_until: nil)
+      return true
+    end
+
+    user.dnd_on?(local_date.wday)
+  end
 
   def record_delivery(quote, schedule, user)
     local_date = Time.current.in_time_zone(user.timezone).to_date

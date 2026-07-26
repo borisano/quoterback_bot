@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_07_05_153020) do
+ActiveRecord::Schema[8.1].define(version: 2026_07_25_235424) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -46,6 +46,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_07_05_153020) do
     t.string "label"
     t.integer "minute", default: 0, null: false
     t.string "pending_job_id"
+    t.date "snooze_until"
     t.integer "tag_id"
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false

@@ -50,6 +50,7 @@ namespace :bot do
         { command: "settings",    description: "Your settings ⚙️" },
         { command: "schedule",    description: "Set daily delivery ⏰" },
         { command: "schedules",   description: "Manage daily deliveries 📅" },
+        { command: "dnd",         description: "Do Not Disturb days 🌙" },
         { command: "tags",        description: "Manage your tags 🏷" },
         { command: "stats",       description: "Your collection stats 📊" },
         { command: "settimezone", description: "Set your timezone 🌍" },

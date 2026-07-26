@@ -83,4 +83,39 @@ RSpec.describe User, type: :model do
       expect(user).to be_valid
     end
   end
+
+  describe "Do Not Disturb weekdays (G7)" do
+    let(:user) { create(:user) }
+
+    it "defaults to no silenced days" do
+      expect(user.dnd_weekdays_set).to eq(Set.new)
+      expect(user.dnd_on?(3)).to be false
+    end
+
+    it "toggles a weekday on and persists it" do
+      expect(user.toggle_dnd_weekday(6)).to be true # Saturday now silenced
+      expect(user.reload.dnd_on?(6)).to be true
+      expect(user.dnd_weekdays).to eq("6")
+    end
+
+    it "toggles a weekday back off" do
+      user.toggle_dnd_weekday(0)
+      expect(user.toggle_dnd_weekday(0)).to be false
+      expect(user.reload.dnd_on?(0)).to be false
+    end
+
+    it "keeps the stored list sorted and comma-separated" do
+      user.toggle_dnd_weekday(6)
+      user.toggle_dnd_weekday(1)
+      user.toggle_dnd_weekday(0)
+      expect(user.reload.dnd_weekdays).to eq("0,1,6")
+    end
+
+    it "parses an existing comma-separated value" do
+      user.update!(dnd_weekdays: "1,3,5")
+      expect(user.dnd_weekdays_set).to eq(Set[1, 3, 5])
+      expect(user.dnd_on?(3)).to be true
+      expect(user.dnd_on?(2)).to be false
+    end
+  end
 end

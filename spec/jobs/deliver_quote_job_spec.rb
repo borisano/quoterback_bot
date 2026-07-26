@@ -175,6 +175,54 @@ RSpec.describe DeliverQuoteJob, type: :job do
       end
     end
 
+    context "Do Not Disturb (G7)" do
+      before do
+        schedule.update!(pending_job_id: "test-job-id")
+        allow_any_instance_of(described_class).to receive(:job_id).and_return("test-job-id")
+      end
+
+      it "skips the send on a silenced weekday but still reschedules" do
+        today_wday = Time.current.in_time_zone(user.timezone).to_date.wday
+        user.update!(dnd_weekdays: today_wday.to_s)
+        described_class.perform_now(schedule.id, date_str)
+        expect(client).not_to have_received(:send_message)
+        expect(QuoteScheduler).to have_received(:schedule_for) # keeps ticking
+      end
+
+      it "delivers normally on a non-silenced weekday" do
+        today_wday = Time.current.in_time_zone(user.timezone).to_date.wday
+        other = (today_wday + 1) % 7
+        user.update!(dnd_weekdays: other.to_s)
+        described_class.perform_now(schedule.id, date_str)
+        expect(client).to have_received(:send_message)
+      end
+
+      it "skips a one-day snooze targeting today and clears it" do
+        today = Time.current.in_time_zone(user.timezone).to_date
+        schedule.update!(snooze_until: today)
+        described_class.perform_now(schedule.id, date_str)
+        expect(client).not_to have_received(:send_message)
+        expect(schedule.reload.snooze_until).to be_nil # consumed
+        expect(QuoteScheduler).to have_received(:schedule_for)
+      end
+
+      it "does not skip when the snooze targets a different day" do
+        tomorrow = Time.current.in_time_zone(user.timezone).to_date + 1
+        schedule.update!(snooze_until: tomorrow)
+        described_class.perform_now(schedule.id, date_str)
+        expect(client).to have_received(:send_message)
+        expect(schedule.reload.snooze_until).to eq(tomorrow) # untouched
+      end
+
+      it "does not log a delivery when skipped" do
+        today_wday = Time.current.in_time_zone(user.timezone).to_date.wday
+        user.update!(dnd_weekdays: today_wday.to_s)
+        expect {
+          described_class.perform_now(schedule.id, date_str)
+        }.not_to change { QuoteDelivery.count }
+      end
+    end
+
     context "streak tracking" do
       before { schedule.update!(pending_job_id: "test-job-id") }
 

@@ -281,9 +281,14 @@ fixer should confirm with the author which are in scope now. Ordered by user imp
    `tag:dely`/`tag:deln` destroys or keeps. Destroy cascades taggings + tag-scoped schedules
    (whose pending jobs are cancelled by `DeliverySchedule#before_destroy`); quotes keep their
    text. See `spec/services/bot/tags_flow_spec.rb`.
-7. **`/dnd` + snooze** (plan §9.5): `dnd_weekdays` column exists, wholly unused; delivery card
-   lacks `😴 Snooze today`; delivery card buttons diverge from UX15 (`Delete/Another` instead of
-   `Fav/Another/Snooze`) — reconcile when building this.
+7. ✅ IMPLEMENTED — **`/dnd` + snooze** (plan §9.5): `/dnd` (and the `set:dnd` settings button)
+   opens a 7-weekday toggler (`dnd:wd:<0-6>`, 🔕/✅, toast + edit-in-place). Silenced weekdays are
+   stored on `users.dnd_weekdays` (sorted CSV of Ruby wday numbers). The delivery card now carries
+   the UX15 row `❤️ Fav · 🎲 Another · 😴 Snooze` — `😴` (`dnd:today:<schedule_id>`) sets a one-day
+   `snooze_until` on that schedule. `DeliverQuoteJob` skips the send on a silenced weekday (computed
+   in the user's timezone) or a snooze-today match, consuming the snooze, but **still reschedules**
+   so the schedule keeps ticking. See `spec/services/bot/dnd_flow_spec.rb`, the DND contexts in
+   `spec/jobs/deliver_quote_job_spec.rb`, and `spec/models/user_spec.rb`.
 8. ✅ IMPLEMENTED — **Free-tier limit stub** (plan §9.7): `User::FREE_QUOTE_LIMIT = 20` and a
    stub `User#premium?` (always false). Enforced at the single `QuoteCreator` choke point, so
    every capture path (`/add`, `awaiting_quote_text`, confirm-on-text, confirm-on-photo,

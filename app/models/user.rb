@@ -53,4 +53,25 @@ class User < ApplicationRecord
   def premium?
     false
   end
+
+  # ── Do Not Disturb (plan §9.5) ───────────────────────────────────────────────
+  # `dnd_weekdays` stores the silenced weekdays as a sorted comma-separated string
+  # of Ruby wday numbers (0 = Sunday … 6 = Saturday).
+
+  def dnd_weekdays_set
+    dnd_weekdays.to_s.split(",").map(&:strip).reject(&:blank?).map(&:to_i).to_set
+  end
+
+  def dnd_on?(wday)
+    dnd_weekdays_set.include?(wday.to_i)
+  end
+
+  # Toggles one weekday on/off and returns whether it is now silenced.
+  def toggle_dnd_weekday(wday)
+    wday = wday.to_i
+    days = dnd_weekdays_set
+    days.include?(wday) ? days.delete(wday) : days.add(wday)
+    update!(dnd_weekdays: days.to_a.sort.join(","))
+    dnd_on?(wday)
+  end
 end

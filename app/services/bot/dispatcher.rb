@@ -135,6 +135,7 @@ module Bot
       when "/import"                       then handle_import_command(update, user)
       when "/tags"                         then handle_tags_command(update, user)
       when "/stats"                        then handle_stats(update, user)
+      when "/dnd"                          then handle_dnd_command(update, user)
       when "/addimage"                     then handle_addimage_command(update, user, rest)
       when "/cancel"                       then # already handled above
       else
@@ -233,6 +234,13 @@ module Bot
       when /\Aset:stats\z/
         client.answer_callback_query(callback_query_id: update.callback_query_id, text: "")
         handle_stats(update, user)
+      when /\Aset:dnd\z/
+        client.answer_callback_query(callback_query_id: update.callback_query_id, text: "")
+        show_dnd_toggler(update, user)
+      when /\Adnd:wd:([0-6])\z/
+        handle_dnd_weekday_toggle(update, user, $1.to_i)
+      when /\Adnd:today:(\d+)\z/
+        handle_dnd_snooze(update, user, $1.to_i)
       when /\Aset:import\z/
         client.answer_callback_query(callback_query_id: update.callback_query_id, text: "")
         handle_import_command(update, user)
@@ -1104,7 +1112,8 @@ module Bot
              { text: "⏰ Schedules", callback_data: "set:sched" } ],
             [ { text: "🏷 Tags", callback_data: "set:tags" },
              { text: "📊 Stats", callback_data: "set:stats" } ],
-            [ { text: "📥 Import", callback_data: "set:import" } ],
+            [ { text: "🌙 Do Not Disturb", callback_data: "set:dnd" },
+             { text: "📥 Import", callback_data: "set:import" } ],
             [ { text: "🎲 Get a quote", callback_data: "q:rand:0" },
              { text: "📋 My quotes", callback_data: "list:pg:1" } ]
           ]
@@ -1125,6 +1134,7 @@ module Bot
              "Deliver\n" \
              "/schedule — set daily delivery time\n" \
              "/schedules — manage your deliveries\n" \
+             "/dnd — silence deliveries on chosen days\n" \
              "/settimezone — set your timezone\n\n" \
              "Manage\n" \
              "/tags — manage your tags\n" \
@@ -1362,6 +1372,57 @@ module Bot
           { text: "📋 My quotes", callback_data: "list:pg:1" }
         ] ] }
       )
+    end
+
+    # ── Do Not Disturb (G7, plan §9.5) ───────────────────────────────────────────
+
+    # Weekdays as [wday, label] in a Mon-first display order (Ruby wday: 0 = Sun).
+    DND_WEEKDAYS = [ [ 1, "Mon" ], [ 2, "Tue" ], [ 3, "Wed" ], [ 4, "Thu" ], [ 5, "Fri" ], [ 6, "Sat" ], [ 0, "Sun" ] ].freeze
+
+    def handle_dnd_command(update, user)
+      show_dnd_toggler(update, user)
+    end
+
+    def show_dnd_toggler(update, user, edit: false)
+      silenced = user.dnd_weekdays_set
+      buttons = DND_WEEKDAYS.map do |wday, label|
+        mark = silenced.include?(wday) ? "🔕" : "✅"
+        { text: "#{mark} #{label}", callback_data: "dnd:wd:#{wday}" }
+      end
+      # Rows of 4 then 3 so the labels stay readable on mobile.
+      keyboard = buttons.each_slice(4).to_a
+
+      summary =
+        if silenced.empty?
+          "You'll get a quote every scheduled day."
+        else
+          days = DND_WEEKDAYS.select { |wday, _| silenced.include?(wday) }.map(&:last).join(", ")
+          "No deliveries on: #{days}."
+        end
+
+      text = "🌙 Do Not Disturb\n\nTap a day to silence (🔕) or re-enable (✅) daily deliveries.\n\n#{summary}"
+      send_or_edit(update, text, { inline_keyboard: keyboard }, edit: edit)
+    end
+
+    def handle_dnd_weekday_toggle(update, user, wday)
+      now_silenced = user.toggle_dnd_weekday(wday)
+      label = DND_WEEKDAYS.find { |d, _| d == wday }&.last || "that day"
+      toast = now_silenced ? "🔕 #{label} silenced" : "🔔 #{label} back on"
+      client.answer_callback_query(callback_query_id: update.callback_query_id, text: toast)
+      show_dnd_toggler(update, user, edit: true)
+    end
+
+    def handle_dnd_snooze(update, user, schedule_id)
+      schedule = user.delivery_schedules.find_by(id: schedule_id)
+      unless schedule
+        client.answer_callback_query(callback_query_id: update.callback_query_id, text: "That schedule is gone")
+        return
+      end
+
+      # Skip the next scheduled run (typically tomorrow) for this schedule only.
+      next_date = QuoteScheduler.next_run_time(schedule).to_date
+      schedule.update!(snooze_until: next_date)
+      client.answer_callback_query(callback_query_id: update.callback_query_id, text: "😴 Skipping the next one")
     end
 
     # ── Tag management: /tags list + delete flow (G6, plan §9.1/§8.5.5) ──────────
