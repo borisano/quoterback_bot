@@ -176,7 +176,9 @@ module Bot
       when /\Aq:img:(\d+)\z/
         handle_quote_image_request(update, user, $1.to_i)
       when /\Aq:rand:(\d+)\z/
-        handle_quote_random_callback(update, user, $1.to_i)
+        handle_quote_random_callback(update, user, schedule_id: $1.to_i)
+      when /\Aq:randt:(\d+)\z/
+        handle_quote_random_callback(update, user, tag_id: $1.to_i)
       when /\Aq:show:(\d+)(?::(\d+))?(?::(\d+))?\z/
         client.answer_callback_query(callback_query_id: update.callback_query_id, text: "")
         handle_quote_show(update, user, $1.to_i, page: ($2 || 1).to_i, tag_id: $3&.to_i)
@@ -266,8 +268,6 @@ module Bot
         handle_schedule_delete_yes(update, user, $1.to_i)
       when /\Asched:deln:(\d+)\z/
         handle_schedule_delete_no(update, user, $1.to_i)
-      when /\Aset:(.+)\z/
-        client.answer_callback_query(callback_query_id: update.callback_query_id, text: "🚧 Coming soon!")
       else
         Rails.logger.debug("[Bot::Dispatcher] unhandled callback: #{data.inspect}")
         client.answer_callback_query(callback_query_id: update.callback_query_id, text: "")
@@ -595,6 +595,10 @@ module Bot
         return
       end
 
+      # Replacing an existing image: drop the stale durable copy first, otherwise
+      # AttachQuoteImageJob's idempotency guard skips the re-download and the
+      # attached blob stays the old picture (wrong image on file_id expiry).
+      quote.image.purge if quote.image.attached?
       quote.update!(photo_file_id: file_id)
       user.update!(state: nil)
       Rails.cache.delete("pending_image_quote:#{update.chat_id}")
@@ -805,13 +809,16 @@ module Bot
         return
       end
 
+      # Keep "Another" within the tag the user asked for (C5) — a bare /quote
+      # stays whole-collection.
+      another_cb = tag ? "q:randt:#{tag.id}" : "q:rand:0"
       keyboard = [
         [
           { text: "🏷 Tag", callback_data: "q:tag:#{quote.id}" },
           { text: "❤️ Fav", callback_data: "fav:toggle:#{quote.id}" },
           { text: "🗑 Delete", callback_data: "q:del:#{quote.id}" }
         ],
-        [ { text: "🎲 Another", callback_data: "q:rand:0" } ]
+        [ { text: "🎲 Another", callback_data: another_cb } ]
       ]
 
       # On a bare /quote, offer a row of the user's top tags so they can pick a
@@ -852,13 +859,19 @@ module Bot
           .limit(limit)
     end
 
-    def handle_quote_random_callback(update, user, schedule_id = 0)
-      # "Another" from a scheduled delivery card must stay within that schedule's
-      # scope (its tag). schedule_id 0 = on-demand → whole collection (C5).
+    def handle_quote_random_callback(update, user, schedule_id: 0, tag_id: nil)
+      # "Another" must stay within the scope it was drawn from, on every repeat
+      # tap (C5): a scheduled card keeps its schedule's tag; an on-demand
+      # /quote #tag keeps that tag. schedule_id 0, no tag → whole collection.
       tag = nil
+      another_cb = "q:rand:0"
       if schedule_id.positive?
         schedule = user.delivery_schedules.find_by(id: schedule_id)
         tag = schedule&.tag
+        another_cb = "q:rand:#{schedule_id}"
+      elsif tag_id
+        tag = user.tags.find_by(id: tag_id)
+        another_cb = "q:randt:#{tag_id}" if tag
       end
 
       quote = Quote.random_for(user, tag: tag)
@@ -875,7 +888,7 @@ module Bot
           { text: "❤️ Fav", callback_data: "fav:toggle:#{quote.id}" },
           { text: "🗑 Delete", callback_data: "q:del:#{quote.id}" }
         ], [
-          { text: "🎲 Another", callback_data: "q:rand:0" }
+          { text: "🎲 Another", callback_data: another_cb }
         ] ]
       }
 

@@ -120,6 +120,21 @@ RSpec.describe Bot::Dispatcher, "image attachments (G4)" do
       expect(user.reload.state).to be_nil
     end
 
+    it "purges a stale durable copy when replacing an existing image, so the attach job re-downloads" do
+      quote.image.attach(
+        io: StringIO.new("old-image-bytes"),
+        filename: "old.jpg",
+        content_type: "image/jpeg"
+      )
+      expect(quote.image).to be_attached
+      dispatcher.dispatch(update(callback_data: "q:img:#{quote.id}", callback_query_id: "c1"))
+      dispatcher.dispatch(update(photo_file_id: "NEWFID"))
+      # The old blob is gone, so AttachQuoteImageJob's `return if image.attached?`
+      # guard won't skip the re-download of NEWFID.
+      expect(quote.reload.image).not_to be_attached
+      expect(quote.photo_file_id).to eq("NEWFID")
+    end
+
     it "reports if the target quote vanished before the photo arrived" do
       dispatcher.dispatch(update(callback_data: "q:img:#{quote.id}", callback_query_id: "c1"))
       quote.destroy

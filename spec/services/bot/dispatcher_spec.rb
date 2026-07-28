@@ -1105,6 +1105,33 @@ RSpec.describe Bot::Dispatcher do
       )
     end
 
+    it "re-renders 'Another' with the same schedule scope so repeat taps stay in scope (C5)" do
+      captured = nil
+      allow(client).to receive(:edit_message_text) { |args| captured = args }
+      dispatcher.dispatch(parsed_update(callback_data: "q:rand:#{schedule.id}", callback_query_id: "cr1b"))
+      cbs = captured[:reply_markup][:inline_keyboard].flatten.map { |b| b[:callback_data] }
+      expect(cbs).to include("q:rand:#{schedule.id}")
+      expect(cbs).not_to include("q:rand:0")
+    end
+
+    it "on-demand /quote #tag renders an 'Another' button scoped to that tag (C5)" do
+      captured = nil
+      allow(client).to receive(:send_message) { |args| captured = args }
+      dispatcher.dispatch(parsed_update(text: "/quote #stoic"))
+      cbs = captured[:reply_markup][:inline_keyboard].flatten.map { |b| b[:callback_data] }
+      expect(cbs).to include("q:randt:#{tag.id}")
+      expect(cbs).not_to include("q:rand:0")
+    end
+
+    it "q:randt:<tag_id> stays within the tag scope and re-renders the same scope" do
+      captured = nil
+      allow(client).to receive(:edit_message_text) { |args| captured = args }
+      dispatcher.dispatch(parsed_update(callback_data: "q:randt:#{tag.id}", callback_query_id: "crt1"))
+      expect(captured[:text]).to include("Amor fati")
+      cbs = captured[:reply_markup][:inline_keyboard].flatten.map { |b| b[:callback_data] }
+      expect(cbs).to include("q:randt:#{tag.id}")
+    end
+
     it "falls back to the whole collection for q:rand:0" do
       out_scope.update!(content: "Only quote left standing.")
       in_scope.destroy
@@ -1441,10 +1468,12 @@ RSpec.describe Bot::Dispatcher do
   end
 
   context "with an unrecognized set:* callback" do
-    it "answers with a coming-soon toast" do
-      dispatcher.dispatch(parsed_update(callback_data: "set:bogus", callback_query_id: "ss1"))
+    it "clears the spinner without a misleading coming-soon toast (all set:* are wired)" do
+      expect {
+        dispatcher.dispatch(parsed_update(callback_data: "set:bogus", callback_query_id: "ss1"))
+      }.not_to raise_error
       expect(client).to have_received(:answer_callback_query).with(
-        hash_including(callback_query_id: "ss1", text: a_string_including("Coming soon"))
+        hash_including(callback_query_id: "ss1", text: "")
       )
     end
   end
