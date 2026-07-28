@@ -1619,11 +1619,9 @@ module Bot
     MAX_SCHEDULES = 20
 
     # True (and warns the user) when the user is already at the schedule cap.
-    # `except_id` lets an edit of an existing schedule through.
-    def schedule_limit_reached?(update, user, except_id: nil)
-      scope = user.delivery_schedules
-      scope = scope.where.not(id: except_id) if except_id
-      return false if scope.count < MAX_SCHEDULES
+    # Only the create paths call this; edits reuse an existing row and are exempt.
+    def schedule_limit_reached?(update, user)
+      return false if user.delivery_schedules.count < MAX_SCHEDULES
 
       client.send_message(
         chat_id: update.chat_id,
