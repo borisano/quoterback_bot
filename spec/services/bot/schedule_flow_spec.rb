@@ -345,4 +345,42 @@ RSpec.describe Bot::Dispatcher, "schedule builder + manager (G1)" do
       end
     end
   end
+
+  describe "the per-user schedule cap (keyboard stays under Telegram's button limit)" do
+    let(:cap) { Bot::Dispatcher::MAX_SCHEDULES }
+
+    def fill_to_cap
+      cap.times { |i| create(:delivery_schedule, user: user, hour: (i % 24), minute: (i % 4) * 15, enabled: true) }
+    end
+
+    it "blocks a typed /schedule HH:MM once at the cap" do
+      fill_to_cap
+      expect {
+        dispatcher.dispatch(update(text: "/schedule 23:59"))
+      }.not_to change { user.delivery_schedules.count }
+      expect(client).to have_received(:send_message).with(hash_including(text: a_string_including("limit")))
+    end
+
+    it "blocks the builder's sched:create once at the cap" do
+      fill_to_cap
+      dispatcher.dispatch(update(text: "/schedule"))
+      dispatcher.dispatch(update(callback_data: "sched:tag:any", callback_query_id: "b1"))
+      dispatcher.dispatch(update(callback_data: "sched:h:7", callback_query_id: "b2"))
+      dispatcher.dispatch(update(callback_data: "sched:m:30", callback_query_id: "b3"))
+      expect {
+        dispatcher.dispatch(update(callback_data: "sched:create", callback_query_id: "b4"))
+      }.not_to change { user.delivery_schedules.count }
+      expect(client).to have_received(:answer_callback_query).with(hash_including(text: a_string_including("Limit")))
+    end
+
+    it "never renders a manager keyboard exceeding Telegram's 100-button cap, even over the limit" do
+      (cap + 5).times { |i| create(:delivery_schedule, user: user, hour: i % 24, minute: (i / 24) * 15, enabled: true) }
+      captured = nil
+      allow(client).to receive(:send_message) { |a| captured = a }
+      dispatcher.dispatch(update(text: "/schedules"))
+      button_count = captured[:reply_markup][:inline_keyboard].flatten.size
+      expect(button_count).to be <= 100
+      expect(captured[:text]).to include("showing #{cap} of #{cap + 5}")
+    end
+  end
 end

@@ -1361,6 +1361,15 @@ RSpec.describe Bot::Dispatcher do
         hash_including(text: a_string_including("Quotes tagged #my_tag"))
       )
     end
+
+    it "keeps the /list 'Random' button scoped to the active tag filter (C5)" do
+      captured = nil
+      allow(client).to receive(:send_message) { |a| captured = a }
+      dispatcher.dispatch(parsed_update(text: "/list #my_tag"))
+      cbs = captured[:reply_markup][:inline_keyboard].flatten.map { |b| b[:callback_data] }
+      expect(cbs).to include("q:randt:#{tag.id}")
+      expect(cbs).not_to include("q:rand:0")
+    end
   end
 
   context "bare /quote renders a top-tags row (G3)" do

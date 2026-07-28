@@ -1029,7 +1029,10 @@ module Bot
       nav << { text: "#{page}/#{total_pages}", callback_data: "list:noop" }
       nav << { text: "➡️", callback_data: "list:pg:#{page + 1}#{tag_suffix}" } if page < total_pages
 
-      keyboard = [ *number_rows, nav, [ { text: "🎲 Random", callback_data: "q:rand:0" } ] ]
+      # Keep "Random" within the active tag filter so it doesn't eject the user
+      # from a filtered list (same scope-preservation as the /quote #tag row).
+      random_cb = tag ? "q:randt:#{tag.id}" : "q:rand:0"
+      keyboard = [ *number_rows, nav, [ { text: "🎲 Random", callback_data: random_cb } ] ]
 
       if edit
         client.edit_message_text(chat_id: update.chat_id, message_id: update.message_id, text: text, reply_markup: { inline_keyboard: keyboard })
@@ -1610,6 +1613,25 @@ module Bot
 
     SCHED_BUILDER_TTL = 15.minutes
     SCHED_MINUTES = [ 0, 15, 30, 45 ].freeze
+    # Cap schedules per user. The manager renders 3 buttons/schedule + 1; Telegram
+    # rejects keyboards over 100 buttons, which would wedge the manager (no UI to
+    # pause/delete). Keep well under that; 20 daily deliveries is already generous.
+    MAX_SCHEDULES = 20
+
+    # True (and warns the user) when the user is already at the schedule cap.
+    # `except_id` lets an edit of an existing schedule through.
+    def schedule_limit_reached?(update, user, except_id: nil)
+      scope = user.delivery_schedules
+      scope = scope.where.not(id: except_id) if except_id
+      return false if scope.count < MAX_SCHEDULES
+
+      client.send_message(
+        chat_id: update.chat_id,
+        text: "🗓 You've reached the limit of #{MAX_SCHEDULES} delivery schedules. Delete one to add another.",
+        reply_markup: { inline_keyboard: [ [ { text: "📅 My schedules", callback_data: "set:sched" } ] ] }
+      )
+      true
+    end
 
     def handle_schedule_command(update, user, time_str)
       return unless require_timezone(update, user)
@@ -1643,6 +1665,8 @@ module Bot
         )
         return
       end
+
+      return if schedule_limit_reached?(update, user)
 
       schedule = user.delivery_schedules.create!(hour: hour, minute: minute, enabled: true)
       QuoteScheduler.schedule_for(schedule)
@@ -1810,6 +1834,11 @@ module Bot
           return show_schedules_manager(update, user, edit: true)
         end
       else
+        if user.delivery_schedules.count >= MAX_SCHEDULES
+          clear_sched_builder(update)
+          client.answer_callback_query(callback_query_id: update.callback_query_id, text: "Limit of #{MAX_SCHEDULES} reached")
+          return show_schedules_manager(update, user, edit: true)
+        end
         schedule = user.delivery_schedules.new
       end
 
@@ -1880,7 +1909,10 @@ module Bot
     # ── Manager ──────────────────────────────────────────────────────────────────
 
     def show_schedules_manager(update, user, edit: false)
-      schedules = user.delivery_schedules.order(:hour, :minute, :id)
+      total = user.delivery_schedules.count
+      # Keep the keyboard under Telegram's 100-button cap even for a user who
+      # predates MAX_SCHEDULES (3 buttons/schedule + 1). Newer users can't exceed it.
+      schedules = user.delivery_schedules.order(:hour, :minute, :id).limit(MAX_SCHEDULES).to_a
 
       if schedules.empty?
         send_or_edit(
@@ -1896,7 +1928,9 @@ module Bot
         status = s.enabled? ? "" : " · ⏸ paused"
         "#{i + 1}. #{schedule_label(s)}#{status}"
       end
-      text = "📅 Your delivery schedules\n\n#{lines.join("\n")}"
+      header = "📅 Your delivery schedules"
+      header += " (showing #{MAX_SCHEDULES} of #{total})" if total > MAX_SCHEDULES
+      text = "#{header}\n\n#{lines.join("\n")}"
 
       keyboard = schedules.flat_map do |s|
         toggle = s.enabled? ? { text: "⏸ Pause", callback_data: "sched:toggle:#{s.id}" }
